@@ -164,6 +164,7 @@ package_rocm_libs() {
         "/opt/rocm/lib"
         "/opt/rocm/lib64"
         "/opt/rocm/hip/lib"
+        "/usr/local/lib"
     )
 
     # Find the actual ROCm versioned directory
@@ -188,6 +189,7 @@ package_rocm_libs() {
         "libamd_comgr.so*"
         "libhip_hcc.so*"
         "libhiprtc.so*"
+        "librocdxg.so*"
     )
 
     for lib_path in "${rocm_lib_paths[@]}"; do

@@ -1,0 +1,156 @@
+name: "ROCm 7.2 Backend Builds (ghcr.io)"
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      skip_push:
+        description: 'Skip pushing to registry (build only)'
+        required: false
+        type: boolean
+        default: false
+      backends:
+        description: 'Backends to build (comma-separated or "all")'
+        required: false
+        default: 'all'
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository_owner }}/localai-backends
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Python backends
+          - backend: rerankers
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-rerankers"
+          - backend: vllm
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-vllm"
+          - backend: vllm-omni
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-vllm-omni"
+          - backend: transformers
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-transformers"
+          - backend: diffusers
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-diffusers"
+          - backend: ace-step
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-ace-step"
+          - backend: kokoro
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-kokoro"
+          - backend: vibevoice
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-vibevoice"
+          - backend: qwen-asr
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-qwen-asr"
+          - backend: nemo
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-nemo"
+          - backend: qwen-tts
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-qwen-tts"
+          - backend: voxcpm
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-voxcpm"
+          - backend: pocket-tts
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-pocket-tts"
+          - backend: faster-whisper
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-faster-whisper"
+          - backend: whisperx
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-whisperx"
+          - backend: coqui
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-coqui"
+          - backend: neutts
+            dockerfile: "./backend/Dockerfile.python"
+            tag-suffix: "gpu-rocm72-hipblas-neutts"
+          # llama-cpp backend
+          - backend: llama-cpp
+            dockerfile: "./backend/Dockerfile.llama-cpp"
+            tag-suffix: "gpu-rocm72-hipblas-llama-cpp"
+          # Go backend
+          - backend: whisper
+            dockerfile: "./backend/Dockerfile.golang"
+            tag-suffix: "gpu-rocm72-hipblas-whisper"
+
+    steps:
+      - name: Check if backend should build
+        id: filter
+        run: |
+          INPUT="${{ github.event.inputs.backends || 'all' }}"
+          BACKEND="${{ matrix.backend }}"
+          if [[ "$INPUT" == "all" ]] || echo "$INPUT" | tr ',' '\n' | grep -qx "$BACKEND"; then
+            echo "skip=false" >> $GITHUB_OUTPUT
+          else
+            echo "skip=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Free disk space
+        if: steps.filter.outputs.skip != 'true'
+        uses: jlumbroso/free-disk-space@main
+        with:
+          tool-cache: true
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - name: Checkout repository
+        if: steps.filter.outputs.skip != 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        if: steps.filter.outputs.skip != 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: steps.filter.outputs.skip != 'true' && (github.event_name == 'schedule' || github.event.inputs.skip_push != 'true')
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate metadata
+        if: steps.filter.outputs.skip != 'true'
+        id: meta
+        run: |
+          SHA=$(git rev-parse --short HEAD)
+          echo "sha=$SHA" >> $GITHUB_OUTPUT
+
+      - name: Build and push
+        if: steps.filter.outputs.skip != 'true'
+        uses: docker/build-push-action@v5
+        with:
+          context: ./
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: ${{ github.event_name == 'schedule' || github.event.inputs.skip_push != 'true' }}
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:latest-${{ matrix.tag-suffix }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:nightly-${{ matrix.tag-suffix }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ steps.meta.outputs.sha }}-${{ matrix.tag-suffix }}
+          build-args: |
+            BUILD_TYPE=hipblas
+            BASE_IMAGE=rocm/dev-ubuntu-24.04:7.2-complete
+            BACKEND_NAME=${{ matrix.backend }}
+            SKIP_DRIVERS=false
+            UBUNTU_VERSION=2404
+          cache-from: type=gha,scope=${{ matrix.backend }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.backend }}

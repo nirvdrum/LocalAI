@@ -155,6 +155,10 @@ RUN if [ "${BUILD_TYPE}" = "hipblas" ] && [ "${SKIP_DRIVERS}" = "false" ]; then 
         ldconfig \
     ; fi
 
+# librocdxg for WSL2 ROCm GPU support (no-op if lib/ is empty)
+COPY librocdxg-build/lib/ /usr/local/lib/
+RUN if [ "${BUILD_TYPE}" = "hipblas" ]; then ldconfig; fi
+
 # Install Go
 RUN curl -L -s https://go.dev/dl/go${GO_VERSION}.linux-${TARGETARCH}.tar.gz | tar -C /usr/local -xz
 ENV PATH=$PATH:/root/go/bin:/usr/local/go/bin:/usr/local/bin

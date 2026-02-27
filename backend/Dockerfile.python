@@ -173,6 +173,10 @@ RUN if [ "${BUILD_TYPE}" = "hipblas" ]; then \
     ln -s /opt/rocm-**/lib/llvm/lib/libomp.so /usr/lib/libomp.so \
     ; fi
 
+# librocdxg for WSL2 ROCm GPU support (no-op if lib/ is empty)
+COPY librocdxg-build/lib/ /usr/local/lib/
+RUN if [ "${BUILD_TYPE}" = "hipblas" ]; then ldconfig; fi
+
 # Install uv as a system package
 RUN curl -LsSf https://astral.sh/uv/install.sh | UV_INSTALL_DIR=/usr/bin sh
 ENV PATH="/root/.cargo/bin:${PATH}"
